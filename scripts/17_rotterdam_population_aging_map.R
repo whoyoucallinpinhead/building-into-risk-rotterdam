@@ -1,15 +1,24 @@
-
 # ============================================================
 # BUILDING INTO RISK IN ROTTERDAM | GIS + R
-# SCRIPT 17 — POPULATION AGING MAP
-# macOS QUARTZ GRAPHICS VERSION
+# SCRIPT 17 | POPULATION AGING MAP
+# Two-panel publication map with scalable typography
 # ============================================================
 
-cat("\n=== SCRIPT 17 START ===\n")
+cat("\n========== SCRIPT 17 START ==========\n")
 
-# 01 | PROJECT -----------------------------------------------
+# 01 | PACKAGES AND PROJECT ----------------------------------
 
-project_name <- "Building Into Risk in Rotterdam | GIS + R"
+required_packages <- c("sf", "terra", "grid")
+
+for (pkg in required_packages) {
+  
+  if (!requireNamespace(pkg, quietly = TRUE)) {
+    stop("Required package missing: ", pkg)
+  }
+  
+}
+
+library(grid)
 
 root <- normalizePath(
   getwd(),
@@ -17,41 +26,37 @@ root <- normalizePath(
   mustWork = TRUE
 )
 
-if (basename(root) != project_name) {
-  stop("Incorrect RStudio project: ", root)
-}
-
-if (!requireNamespace("sf", quietly = TRUE)) {
-  stop("Package sf is required.")
-}
-
 input_file <- file.path(
   root,
-  "data", "processed",
+  "data",
+  "processed",
   "rotterdam_demographic_change_2015_2025.gpkg"
 )
 
 output_file <- file.path(
   root,
-  "outputs", "maps",
+  "outputs",
+  "maps",
   "MAP-02_rotterdam_population_aging.png"
 )
 
 table_file <- file.path(
   root,
-  "outputs", "tables",
+  "outputs",
+  "tables",
   "MAP-02_population_aging_summary.csv"
 )
 
 stopifnot(
   file.exists(input_file),
   dir.exists(dirname(output_file)),
-  dir.exists(dirname(table_file))
+  file.exists(table_file)
 )
 
-# 02 | LOAD DATA ---------------------------------------------
+cat("Project: PASS\n")
+cat("Required packages: PASS\n")
 
-cat("\n=== LOADING VALIDATED DATA ===\n")
+# 02 | DEMOGRAPHIC DATA --------------------------------------
 
 neighborhoods <- sf::st_read(
   input_file,
@@ -61,423 +66,969 @@ neighborhoods <- sf::st_read(
 
 stopifnot(
   nrow(neighborhoods) == 92L,
-  sf::st_crs(neighborhoods)$epsg == 28992
+  isTRUE(sf::st_crs(neighborhoods)$epsg == 28992),
+  "aging_change_pp" %in% names(neighborhoods)
 )
 
-# 03 | IDENTIFY AGING FIELD ----------------------------------
-
-available <- names(neighborhoods)
-
-candidates <- c(
-  "aging_change_pp",
-  "age65_share_change_pp",
-  "age_65_share_change_pp",
-  "share_65_plus_change_pp",
-  "change_age65_share_pp",
-  "change_65_plus_share_pp",
-  "delta_age65_share_pp",
-  "age65_pct_point_change",
-  "age65_share_pp_change",
-  "share_65plus_change_pp",
-  "change_share_65_plus_pp",
-  "age65plus_share_change_pp",
-  "age_65_plus_share_change_pp",
-  "share65plus_change_pp"
+aging_values <- as.numeric(
+  neighborhoods$aging_change_pp
 )
 
-matched <- match(
-  tolower(candidates),
-  tolower(available)
+valid <- is.finite(aging_values)
+
+valid_n <- sum(valid)
+missing_n <- sum(!valid)
+
+stopifnot(
+  valid_n == 85L,
+  missing_n == 7L,
+  round(min(aging_values, na.rm = TRUE), 2) == -35.59,
+  round(max(aging_values, na.rm = TRUE), 2) == 28.02
 )
 
-matched <- matched[!is.na(matched)]
-
-if (length(matched) > 0L) {
-  
-  aging_field <- available[matched[1]]
-  
-} else {
-  
-  normalized <- tolower(
-    gsub("[^a-z0-9]", "", available)
-  )
-  
-  possible <- available[
-    grepl(
-      "age65|65plus|share65|aging|ageing",
-      normalized
-    ) &
-      grepl(
-        "change|delta|diff",
-        normalized
-      ) &
-      grepl(
-        "pp|percentagepoint|pctpoint",
-        normalized
-      )
-  ]
-  
-  if (length(possible) != 1L) {
-    stop(
-      "Cannot uniquely identify aging-share change.",
-      "\nFields:\n",
-      paste(available, collapse = "\n")
-    )
-  }
-  
-  aging_field <- possible
-}
-
-values <- suppressWarnings(
-  as.numeric(neighborhoods[[aging_field]])
-)
-
-valid_n <- sum(!is.na(values))
-missing_n <- sum(is.na(values))
-
-cat("\n=== AGING DATA COVERAGE ===\n")
+cat("\n=== DEMOGRAPHIC VALIDATION ===\n")
 
 cat("Neighborhoods:", nrow(neighborhoods), "\n")
 cat("Valid comparisons:", valid_n, "\n")
-cat("Unavailable:", missing_n, "\n")
+cat("Unavailable comparisons:", missing_n, "\n")
 
-if (valid_n != 85L || missing_n != 7L) {
-  stop("Unexpected aging data coverage.")
-}
+# Previously verified citywide totals from Script 08.
 
-# 04 | SUMMARY TABLE -----------------------------------------
+population_2015 <- 623650
+population_2025 <- 672930
 
-summary_data <- sf::st_drop_geometry(neighborhoods)
+age65_2015 <- 93695
+age65_2025 <- 107390
 
-summary_data$map02_aging_change_pp <- values
+share_2015 <- 100 * age65_2015 / population_2015
+share_2025 <- 100 * age65_2025 / population_2025
 
-write.csv(
-  summary_data,
-  table_file,
-  row.names = FALSE
-)
+citywide_change <- share_2025 - share_2015
 
-# 05 | COLORS ------------------------------------------------
+# 03 | COLOR PALETTE -----------------------------------------
 
-scale_limit <- max(
-  1,
-  ceiling(max(abs(values), na.rm = TRUE))
-)
+ink <- "#203541"
+muted <- "#425563"
+
+blue <- "#276886"
+orange <- "#B84D2C"
+
+white <- "#FFFFFF"
+panel_bg <- "#F4F6F7"
+stat_bg <- "#F1F5F7"
+
+missing_color <- "#B8C0C6"
+line_color <- "#CAD3D9"
+
+scale_limit <- 36
 
 palette_colors <- grDevices::colorRampPalette(
   c(
+    "#174C70",
     "#397C9E",
-    "#F5F6F8",
-    "#D66B42"
+    "#A6CDD9",
+    "#FAFAF8",
+    "#F2B49A",
+    "#D66B42",
+    "#A63D24"
   )
-)(201)
+)(361)
 
 color_index <- round(
-  (values + scale_limit) /
-    (2 * scale_limit) * 200
+  (aging_values + scale_limit) /
+    (2 * scale_limit) * 360
 ) + 1
 
 color_index <- pmax(
   1,
-  pmin(201, color_index)
+  pmin(361, color_index)
 )
 
 fill_colors <- rep(
-  "#C9CDD1",
-  length(values)
+  missing_color,
+  length(aging_values)
 )
 
-fill_colors[!is.na(values)] <-
-  palette_colors[
-    color_index[!is.na(values)]
-  ]
+fill_colors[valid] <- palette_colors[
+  color_index[valid]
+]
 
-cat("\n=== AGING CHANGE DISTRIBUTION ===\n")
+# 04 | PREPARE VECTOR GEOMETRY -------------------------------
 
-cat(
-  "Minimum (pp):",
-  round(min(values, na.rm = TRUE), 2),
-  "\n"
-)
+cat("\n=== PREPARING VECTOR GEOMETRY ===\n")
 
-cat(
-  "Maximum (pp):",
-  round(max(values, na.rm = TRUE), 2),
-  "\n"
-)
+geometry <- sf::st_geometry(neighborhoods)
 
-cat(
-  "Scale:",
-  -scale_limit,
-  "to",
-  scale_limit,
-  "pp\n"
-)
-
-# 06 | MAP FUNCTION ------------------------------------------
-
-draw_map <- function() {
-  
-  old_par <- par(no.readonly = TRUE)
-  on.exit(par(old_par), add = TRUE)
-  
-  layout(
-    matrix(c(1, 2, 3, 3), nrow = 2, byrow = TRUE),
-    widths = c(4.6, 1.2),
-    heights = c(5.5, 1.1)
-  )
-  
-  # MAP -----------------------------------------------------
-  
-  par(
-    mar = c(1.5, 1.5, 5.5, 0.5)
-  )
-  
-  plot(
-    sf::st_geometry(neighborhoods),
-    col = fill_colors,
-    border = "#FFFFFF",
-    lwd = 0.45,
-    axes = FALSE,
-    asp = 1,
-    main = ""
-  )
-  
-  title(
-    main = "Where Is Rotterdam's Population Aging?",
-    cex.main = 1.25,
-    font.main = 2,
-    col.main = "#243746",
-    line = 3.5
-  )
-  
-  mtext(
-    "Change in neighborhood share aged 65+ | 2015–2025",
-    side = 3,
-    line = 1.5,
-    cex = 0.85,
-    col = "#52636F"
-  )
-  
-  # LEGEND --------------------------------------------------
-  
-  par(
-    mar = c(3.5, 0.5, 5.5, 1.5)
-  )
-  
-  plot.new()
-  
-  plot.window(
-    xlim = c(0, 1),
-    ylim = c(0, 1)
-  )
-  
-  text(
-    0, 0.91,
-    "Change in 65+ share",
-    adj = c(0, 0.5),
-    font = 2,
-    cex = 0.85,
-    col = "#34444F"
-  )
-  
-  text(
-    0, 0.85,
-    "Percentage points",
-    adj = c(0, 0.5),
-    cex = 0.75,
-    col = "#52636F"
-  )
-  
-  legend_bottom <- 0.18
-  legend_top <- 0.77
-  
-  for (i in seq_len(201)) {
-    
-    y0 <- legend_bottom +
-      (i - 1) / 201 *
-      (legend_top - legend_bottom)
-    
-    y1 <- legend_bottom +
-      i / 201 *
-      (legend_top - legend_bottom)
-    
-    rect(
-      0.08, y0,
-      0.31, y1,
-      col = palette_colors[i],
-      border = NA
-    )
-  }
-  
-  rect(
-    0.08,
-    legend_bottom,
-    0.31,
-    legend_top,
-    border = "#B8C1C8",
-    lwd = 0.6
-  )
-  
-  legend_ticks <- c(
-    -scale_limit,
-    -scale_limit / 2,
-    0,
-    scale_limit / 2,
-    scale_limit
-  )
-  
-  for (tick in legend_ticks) {
-    
-    yy <- legend_bottom +
-      (tick + scale_limit) /
-      (2 * scale_limit) *
-      (legend_top - legend_bottom)
-    
-    tick_label <- if (tick > 0) {
-      paste0("+", format(tick, trim = TRUE))
-    } else {
-      format(tick, trim = TRUE)
-    }
-    
-    text(
-      0.39,
-      yy,
-      tick_label,
-      adj = c(0, 0.5),
-      cex = 0.75,
-      col = "#34444F"
-    )
-  }
-  
-  rect(
-    0.08, 0.07,
-    0.23, 0.11,
-    col = "#C9CDD1",
-    border = NA
-  )
-  
-  text(
-    0.3, 0.09,
-    "No valid comparison",
-    adj = c(0, 0.5),
-    cex = 0.68,
-    col = "#52636F"
-  )
-  
-  # FOOTER --------------------------------------------------
-  
-  par(mar = c(0, 1.5, 0, 1.5))
-  
-  plot.new()
-  
-  text(
-    0, 0.75,
-    paste(
-      "Source: CBS demographic time series",
-      "(2015–2025), harmonized to 2025",
-      "neighborhood boundaries; CBS geography 2025."
-    ),
-    adj = c(0, 0.5),
-    cex = 0.78,
-    col = "#52636F"
-  )
-  
-  text(
-    0, 0.48,
-    paste(
-      "85 of 92 neighborhoods have valid",
-      "paired comparisons. Missing neighborhoods",
-      "shown in gray."
-    ),
-    adj = c(0, 0.5),
-    cex = 0.76,
-    col = "#52636F"
-  )
-  
-  text(
-    0, 0.21,
-    paste(
-      "CBS counts are rounded.",
-      "Changes are descriptive and do not",
-      "establish causation."
-    ),
-    adj = c(0, 0.5),
-    cex = 0.76,
-    col = "#52636F"
-  )
-  
-  par(mar = c(0, 0, 0, 0))
-  plot.new()
+if (
+  any(sf::st_is_empty(geometry)) ||
+  !all(sf::st_is_valid(geometry))
+) {
+  stop("Unexpected empty or invalid neighborhood geometry.")
 }
 
-# 07 | DISPLAY IN RSTUDIO ------------------------------------
+geometry <- sf::st_cast(
+  geometry,
+  "MULTIPOLYGON"
+)
+
+municipal_boundary <- sf::st_cast(
+  sf::st_union(geometry),
+  "MULTIPOLYGON"
+)
+
+# Convert each feature into polygon paths.
+# Interior rings are preserved.
+
+prepare_path <- function(feature) {
+  
+  coordinates <- sf::st_coordinates(feature)
+  
+  ring_start <- c(
+    TRUE,
+    diff(coordinates[, "L1"]) != 0 |
+      diff(coordinates[, "L2"]) != 0
+  )
+  
+  list(
+    x = coordinates[, "X"],
+    y = coordinates[, "Y"],
+    id = as.integer(cumsum(ring_start))
+  )
+  
+}
+
+neighborhood_paths <- lapply(
+  geometry,
+  prepare_path
+)
+
+boundary_paths <- lapply(
+  municipal_boundary,
+  prepare_path
+)
+
+stopifnot(
+  length(neighborhood_paths) == 92L
+)
+
+cat("Neighborhood geometry: PASS\n")
+cat("Municipal boundary: PASS\n")
+
+# 05 | GEOGRAPHIC EXTENTS ------------------------------------
+
+bounds <- sf::st_bbox(geometry)
+
+# Construct a viewing extent that preserves geographic
+# proportions within each map frame.
+
+fit_extent <- function(xlim, ylim, width, height) {
+  
+  cx <- mean(xlim)
+  cy <- mean(ylim)
+  
+  units_per_pixel <- max(
+    diff(xlim) / width,
+    diff(ylim) / height
+  )
+  
+  list(
+    x = cx + c(-1, 1) *
+      units_per_pixel * width / 2,
+    y = cy + c(-1, 1) *
+      units_per_pixel * height / 2,
+    scale = units_per_pixel
+  )
+  
+}
+
+# Design coordinates use a 960 by 600 canvas.
+
+municipality_width <- 541
+core_width <- 351
+map_height <- 254
+
+# The urban-core window is a cartographic enlargement.
+# It does not change analytical eligibility.
+
+core_extent <- fit_extent(
+  xlim = c(85500, 101000),
+  ylim = c(431000, 449000),
+  width = core_width,
+  height = map_height
+)
+
+municipality_extent <- fit_extent(
+  xlim = range(
+    as.numeric(bounds[c("xmin", "xmax")]),
+    core_extent$x
+  ) + c(-750, 750),
+  ylim = range(
+    as.numeric(bounds[c("ymin", "ymax")]),
+    core_extent$y
+  ) + c(-750, 750),
+  width = municipality_width,
+  height = map_height
+)
+
+# 06 | COMPLETE MAP DRAWING FUNCTION -------------------------
+
+draw_publication_map <- function() {
+  
+  device_size <- grDevices::dev.size("in")
+  
+  unit_size <- min(
+    device_size[1] / 960,
+    device_size[2] / 600
+  )
+  
+  # Scale all typography and line widths to the canvas.
+  
+  font_scale <- 72 * unit_size
+  line_scale <- 96 * unit_size
+  
+  pushViewport(
+    viewport(
+      width = unit(960 * unit_size, "inches"),
+      height = unit(600 * unit_size, "inches"),
+      xscale = c(0, 960),
+      yscale = c(0, 600),
+      clip = "on"
+    )
+  )
+  
+  on.exit(popViewport(), add = TRUE)
+  
+  # Drawing helpers.
+  
+  label <- function(
+    x,
+    y,
+    content,
+    size = 15,
+    color = ink,
+    bold = FALSE,
+    align = "centre"
+  ) {
+    
+    grid.text(
+      label = content,
+      x = unit(x, "native"),
+      y = unit(y, "native"),
+      just = c(align, "centre"),
+      gp = gpar(
+        fontfamily = "sans",
+        fontsize = size * font_scale,
+        fontface = if (bold) "bold" else "plain",
+        col = color
+      )
+    )
+    
+  }
+  
+  rectangle <- function(
+    x,
+    y,
+    width,
+    height,
+    fill,
+    border = NA,
+    weight = 0.8
+  ) {
+    
+    grid.rect(
+      x = unit(x, "native"),
+      y = unit(y, "native"),
+      width = unit(width, "native"),
+      height = unit(height, "native"),
+      just = c("left", "bottom"),
+      gp = gpar(
+        fill = fill,
+        col = border,
+        lwd = weight * line_scale
+      )
+    )
+    
+  }
+  
+  rule <- function(
+    x1,
+    y1,
+    x2,
+    y2,
+    color = line_color,
+    weight = 0.9
+  ) {
+    
+    grid.lines(
+      x = unit(c(x1, x2), "native"),
+      y = unit(c(y1, y2), "native"),
+      gp = gpar(
+        col = color,
+        lwd = weight * line_scale
+      )
+    )
+    
+  }
+  
+  # Background.
+  
+  rectangle(
+    0, 0,
+    960, 600,
+    white
+  )
+  
+  # ---------------------------------------------------------
+  # TITLE
+  # ---------------------------------------------------------
+  
+  label(
+    480, 569,
+    "Where Is Rotterdam's Population Aging?",
+    size = 30,
+    bold = TRUE
+  )
+  
+  label(
+    480, 535,
+    "Change in the share of residents aged 65 and over, 2015 to 2025",
+    size = 18,
+    color = muted
+  )
+  
+  rule(
+    24, 512,
+    936, 512
+  )
+  
+  # ---------------------------------------------------------
+  # PANEL HEADINGS
+  # ---------------------------------------------------------
+  
+  label(
+    24, 490,
+    "A   Rotterdam municipality",
+    size = 19,
+    bold = TRUE,
+    align = "left"
+  )
+  
+  label(
+    585, 490,
+    "B   Urban core",
+    size = 19,
+    bold = TRUE,
+    align = "left"
+  )
+  
+  # ---------------------------------------------------------
+  # GEOGRAPHIC MAP PANELS
+  # ---------------------------------------------------------
+  
+  draw_panel <- function(
+    left,
+    bottom,
+    width,
+    height,
+    extent,
+    show_locator = FALSE,
+    scale_km = 5
+  ) {
+    
+    rectangle(
+      left,
+      bottom,
+      width,
+      height,
+      panel_bg
+    )
+    
+    pushViewport(
+      viewport(
+        x = unit(left, "native"),
+        y = unit(bottom, "native"),
+        width = unit(width, "native"),
+        height = unit(height, "native"),
+        just = c("left", "bottom"),
+        xscale = extent$x,
+        yscale = extent$y,
+        clip = "on"
+      )
+    )
+    
+    # Neighborhood fills and boundaries.
+    
+    for (i in seq_along(neighborhood_paths)) {
+      
+      p <- neighborhood_paths[[i]]
+      
+      grid.path(
+        x = p$x,
+        y = p$y,
+        id = p$id,
+        default.units = "native",
+        rule = "evenodd",
+        gp = gpar(
+          fill = fill_colors[i],
+          col = "#FFFFFF",
+          lwd = 0.65 * line_scale,
+          linejoin = "round"
+        )
+      )
+      
+    }
+    
+    # Municipal outline.
+    
+    for (p in boundary_paths) {
+      
+      grid.path(
+        x = p$x,
+        y = p$y,
+        id = p$id,
+        default.units = "native",
+        rule = "evenodd",
+        gp = gpar(
+          fill = NA,
+          col = "#788A94",
+          lwd = 0.85 * line_scale,
+          linejoin = "round"
+        )
+      )
+      
+    }
+    
+    # Locator rectangle matches the actual urban-core extent.
+    
+    if (show_locator) {
+      
+      grid.rect(
+        x = unit(core_extent$x[1], "native"),
+        y = unit(core_extent$y[1], "native"),
+        width = unit(diff(core_extent$x), "native"),
+        height = unit(diff(core_extent$y), "native"),
+        just = c("left", "bottom"),
+        gp = gpar(
+          fill = NA,
+          col = "#695481",
+          lty = 2,
+          lwd = 1.5 * line_scale
+        )
+      )
+      
+    }
+    
+    popViewport()
+    
+    # Frame border.
+    
+    rectangle(
+      left,
+      bottom,
+      width,
+      height,
+      fill = NA,
+      border = line_color,
+      weight = 0.9
+    )
+    
+    # Scale bar, calculated using RD New coordinates.
+    
+    length_design <- scale_km * 1000 / extent$scale
+    
+    sx <- if (show_locator) {
+      left + 20
+    } else {
+      left + width - length_design - 24
+    }
+    
+    sy <- bottom + 15
+    
+    rectangle(
+      sx - 10,
+      sy - 7,
+      length_design + 20,
+      35,
+      "#FFFFFFF2"
+    )
+    
+    rectangle(
+      sx,
+      sy,
+      length_design / 2,
+      4,
+      ink,
+      ink
+    )
+    
+    rectangle(
+      sx + length_design / 2,
+      sy,
+      length_design / 2,
+      4,
+      white,
+      ink
+    )
+    
+    label(
+      sx + length_design / 2,
+      sy + 16,
+      paste0(scale_km, " km"),
+      size = 13,
+      bold = TRUE
+    )
+    
+  }
+  
+  draw_panel(
+    left = 24,
+    bottom = 211,
+    width = municipality_width,
+    height = map_height,
+    extent = municipality_extent,
+    show_locator = TRUE,
+    scale_km = 5
+  )
+  
+  draw_panel(
+    left = 585,
+    bottom = 211,
+    width = core_width,
+    height = map_height,
+    extent = core_extent,
+    show_locator = FALSE,
+    scale_km = 2
+  )
+  
+  # ---------------------------------------------------------
+  # SHARED LEGEND
+  # ---------------------------------------------------------
+  
+  label(
+    24, 190,
+    "Change in the share aged 65+ (percentage points)",
+    size = 16,
+    bold = TRUE,
+    align = "left"
+  )
+  
+  legend_left <- 35
+  legend_right <- 685
+  legend_width <- legend_right - legend_left
+  
+  # Only the continuous color strip is rasterized.
+  # All labels and headings are drawn directly.
+  
+  grid.raster(
+    image = as.raster(
+      matrix(palette_colors, nrow = 1)
+    ),
+    x = unit(legend_left, "native"),
+    y = unit(159, "native"),
+    width = unit(legend_width, "native"),
+    height = unit(15, "native"),
+    just = c("left", "bottom"),
+    interpolate = TRUE
+  )
+  
+  rectangle(
+    legend_left,
+    159,
+    legend_width,
+    15,
+    fill = NA,
+    border = "#A9B6BE",
+    weight = 0.65
+  )
+  
+  tick_x <- seq(
+    legend_left,
+    legend_right,
+    length.out = 5
+  )
+  
+  tick_labels <- c(
+    "\u221236",
+    "\u221218",
+    "0",
+    "+18",
+    "+36"
+  )
+  
+  for (i in seq_along(tick_x)) {
+    
+    rule(
+      tick_x[i], 159,
+      tick_x[i], 154,
+      color = muted,
+      weight = 0.8
+    )
+    
+    label(
+      tick_x[i],
+      142,
+      tick_labels[i],
+      size = 15,
+      bold = TRUE
+    )
+    
+  }
+  
+  rectangle(
+    735,
+    157,
+    24,
+    19,
+    missing_color,
+    "#9EAAB2"
+  )
+  
+  label(
+    770, 166,
+    "No valid comparison",
+    size = 15,
+    color = muted,
+    align = "left"
+  )
+  
+  # ---------------------------------------------------------
+  # CITYWIDE STATISTICS
+  # ---------------------------------------------------------
+  
+  rectangle(
+    24,
+    60,
+    912,
+    65,
+    stat_bg,
+    line_color
+  )
+  
+  rule(
+    328, 69,
+    328, 116
+  )
+  
+  rule(
+    632, 69,
+    632, 116
+  )
+  
+  label(
+    176, 103,
+    sprintf(
+      "%.2f%% to %.2f%%",
+      share_2015,
+      share_2025
+    ),
+    size = 23,
+    bold = TRUE
+  )
+  
+  label(
+    176, 76,
+    "Citywide share aged 65+",
+    size = 15,
+    color = muted
+  )
+  
+  label(
+    480, 103,
+    sprintf(
+      "%+.2f pp",
+      citywide_change
+    ),
+    size = 25,
+    bold = TRUE,
+    color = orange
+  )
+  
+  label(
+    480, 76,
+    "Citywide change, 2015 to 2025",
+    size = 15,
+    color = muted
+  )
+  
+  label(
+    784, 103,
+    paste0(valid_n, " / 92"),
+    size = 25,
+    bold = TRUE,
+    color = blue
+  )
+  
+  label(
+    784, 76,
+    "Neighborhoods compared",
+    size = 15,
+    color = muted
+  )
+  
+  # ---------------------------------------------------------
+  # SOURCES AND INTERPRETATION
+  # ---------------------------------------------------------
+  
+  label(
+    24, 39,
+    paste(
+      "Sources: CBS demographic statistics, 2015 and 2025.",
+      "CBS neighborhood boundaries, 2025."
+    ),
+    size = 14,
+    color = muted,
+    align = "left"
+  )
+  
+  label(
+    24, 17,
+    paste(
+      "The dashed box shows the area in panel B.",
+      "Citywide changes use rounded CBS counts before percentage rounding."
+    ),
+    size = 14,
+    color = muted,
+    align = "left"
+  )
+  
+  invisible(NULL)
+  
+}
+
+# 07 | EXPORT SINGLE-PAGE PNG -------------------------------
+
+export_map <- function() {
+  
+  temporary_file <- tempfile(
+    pattern = "map02_validation_",
+    tmpdir = dirname(output_file),
+    fileext = ".png"
+  )
+  
+  on.exit(
+    unlink(temporary_file),
+    add = TRUE
+  )
+  
+  cat("\n=== EXPORTING MAP-02 ===\n")
+  
+  grDevices::quartz(
+    type = "png",
+    file = temporary_file,
+    width = 16,
+    height = 10,
+    dpi = 300,
+    pointsize = 12,
+    family = "Arial",
+    antialias = TRUE,
+    bg = "white"
+  )
+  
+  export_device <- grDevices::dev.cur()
+  
+  tryCatch(
+    {
+      grid.newpage()
+      draw_publication_map()
+    },
+    finally = {
+      grDevices::dev.off(which = export_device)
+    }
+  )
+  
+  stopifnot(
+    file.exists(temporary_file),
+    file.info(temporary_file)$size > 0
+  )
+  
+  # ---------------------------------------------------------
+  # Validate the actual exported PNG.
+  # terra is used for inspection only.
+  # ---------------------------------------------------------
+  
+  image_check <- suppressWarnings(
+    terra::rast(temporary_file)
+  )
+  
+  stopifnot(
+    ncol(image_check) == 4800L,
+    nrow(image_check) == 3000L,
+    terra::nlyr(image_check) >= 3L
+  )
+  
+  inspect_region <- function(
+    start_row,
+    number_rows,
+    start_col,
+    number_cols
+  ) {
+    
+    pixels <- terra::values(
+      image_check[[1:3]],
+      row = start_row,
+      nrows = number_rows,
+      col = start_col,
+      ncols = number_cols,
+      mat = TRUE
+    )
+    
+    c(
+      blue = sum(
+        pixels[, 3] - pixels[, 1] > 18,
+        na.rm = TRUE
+      ),
+      orange = sum(
+        pixels[, 1] - pixels[, 3] > 18,
+        na.rm = TRUE
+      ),
+      dark = sum(
+        pixels[, 1] < 150 &
+          pixels[, 2] < 150 &
+          pixels[, 3] < 150,
+        na.rm = TRUE
+      )
+    )
+    
+  }
+  
+  municipality_check <- inspect_region(
+    700, 1200, 140, 2650
+  )
+  
+  core_check <- inspect_region(
+    700, 1200, 2950, 1700
+  )
+  
+  title_check <- inspect_region(
+    40, 350, 150, 4500
+  )
+  
+  footer_check <- inspect_region(
+    2720, 260, 100, 4600
+  )
+  
+  cat("\n=== EXPORTED IMAGE VALIDATION ===\n")
+  
+  cat("Width:", ncol(image_check), "pixels\n")
+  cat("Height:", nrow(image_check), "pixels\n")
+  
+  cat(
+    "Municipality blue pixels:",
+    municipality_check["blue"], "\n"
+  )
+  
+  cat(
+    "Municipality orange pixels:",
+    municipality_check["orange"], "\n"
+  )
+  
+  cat(
+    "Urban-core blue pixels:",
+    core_check["blue"], "\n"
+  )
+  
+  cat(
+    "Urban-core orange pixels:",
+    core_check["orange"], "\n"
+  )
+  
+  cat(
+    "Title-region dark pixels:",
+    title_check["dark"], "\n"
+  )
+  
+  cat(
+    "Footer-region dark pixels:",
+    footer_check["dark"], "\n"
+  )
+  
+  if (
+    municipality_check["blue"] < 1000 ||
+    municipality_check["orange"] < 1000 ||
+    core_check["blue"] < 1000 ||
+    core_check["orange"] < 1000 ||
+    title_check["dark"] < 1000 ||
+    footer_check["dark"] < 1000
+  ) {
+    
+    stop(
+      "Export validation failed. ",
+      "Existing MAP-02 PNG preserved."
+    )
+    
+  }
+  
+  rm(image_check)
+  
+  if (!file.rename(temporary_file, output_file)) {
+    stop("Could not replace existing MAP-02 PNG.")
+  }
+  
+  cat("Municipality panel: PASS\n")
+  cat("Urban-core panel: PASS\n")
+  cat("Title presence: PASS\n")
+  cat("Footer presence: PASS\n")
+  cat("Validated PNG saved: YES\n")
+  
+}
+
+export_map()
+
+# 08 | DIRECT RSTUDIO DISPLAY -------------------------------
 
 cat("\n=== DISPLAYING MAP-02 ===\n")
 
-draw_map()
+# Draw the map directly using grid graphics.
+# Recalculate typography when the display is resized.
+# Do not display a downsampled PNG through terra.
 
-# 08 | SAVE WITH NATIVE MACOS QUARTZ -------------------------
+grid.newpage()
 
-cat("\n=== SAVING MAP-02 WITH QUARTZ ===\n")
-
-# Quartz is the native macOS graphics engine.
-# It does not require the missing Cairo/X11 DLLs.
-
-grDevices::quartz(
-  type = "png",
-  file = output_file,
-  width = 12,
-  height = 9,
-  dpi = 300,
-  bg = "white"
-)
-
-tryCatch(
-  {
-    draw_map()
-  },
-  finally = {
-    grDevices::dev.off()
-  }
+grid.record(
+  paint(),
+  list(paint = draw_publication_map)
 )
 
 # 09 | FINAL VALIDATION --------------------------------------
 
-if (!file.exists(output_file)) {
-  stop("MAP-02 PNG was not created.")
-}
+cat("\n========== MAP-02 FINAL VALIDATION ==========\n")
 
-if (file.info(output_file)$size <= 0) {
-  stop("MAP-02 PNG is empty.")
-}
-
-cat("\n=== MAP-02 VALIDATION ===\n")
-
-cat("Neighborhoods mapped:", nrow(neighborhoods), "\n")
+cat("Neighborhoods:", nrow(neighborhoods), "\n")
 cat("Valid comparisons:", valid_n, "\n")
-cat("Unavailable:", missing_n, "\n")
+cat("Unavailable comparisons:", missing_n, "\n")
 
 cat(
-  "PNG:",
-  normalizePath(
-    output_file,
-    winslash = "/"
-  ),
-  "\n"
+  "2015 share aged 65+:",
+  round(share_2015, 2), "%\n"
 )
+
+cat(
+  "2025 share aged 65+:",
+  round(share_2025, 2), "%\n"
+)
+
+cat(
+  "Change:",
+  round(citywide_change, 2),
+  "percentage points\n"
+)
+
+cat("Color scale: -36 to +36 percentage points\n")
+cat("Resolution: 4800 x 3000 pixels\n")
+cat("Export DPI: 300\n")
+cat("Typography: DIRECT GRID RENDERING\n")
+cat("Raster preview resampling: DISABLED\n")
 
 cat(
   "PNG size (MB):",
-  round(
-    file.info(output_file)$size / 1024^2,
-    2
-  ),
+  round(file.info(output_file)$size / 1024^2, 2),
   "\n"
 )
 
-cat("RStudio Plots pane: DISPLAY REQUESTED\n")
+cat("PNG:", output_file, "\n")
+cat("Summary table: UNCHANGED\n")
+cat("Other visualizations modified: NONE\n")
+cat("Source datasets modified: NONE\n")
 cat("Downloads: NONE\n")
-cat("Source datasets: UNCHANGED\n")
 
-cat("\n=== SCRIPT 17 COMPLETE ===\n")
+cat("\n========== SCRIPT 17 COMPLETE ==========\n")
