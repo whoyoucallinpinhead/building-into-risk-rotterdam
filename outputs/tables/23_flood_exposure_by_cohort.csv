@@ -1,0 +1,4 @@
+"construction_cohort","total_buildings","positive_depth","recorded_zero","nodata","positive_pct_of_all","zero_pct_of_all","nodata_pct_of_all","valid_raster_values","positive_pct_of_valid","units_verified","nodata_semantics_verified"
+"Pre-2000",101215,9823,0,91392,9.7050832386504,0,90.2949167613496,9823,100,FALSE,FALSE
+"2000-2014",11150,1332,0,9818,11.9461883408072,0,88.0538116591928,1332,100,FALSE,FALSE
+"2015+",6752,863,0,5889,12.7813981042654,0,87.2186018957346,863,100,FALSE,FALSE

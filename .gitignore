@@ -1,0 +1,34 @@
+# Large source datasets and spatial intermediates
+/data/raw/
+/data/processed/
+
+# Local QGIS project and backups
+*.qgz
+*.qgs
+*.qgd
+*.qgs~
+*.qgz~
+*.qgs.bak
+
+# RStudio and R session files
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+
+# Local diagnostic logs
+/logs/
+
+# macOS system files
+.DS_Store
+._*
+
+# Temporary spatial database files
+*.gpkg-wal
+*.gpkg-shm
+*.gpkg-journal
+
+# Temporary files
+*.tmp
+*.bak
+*~

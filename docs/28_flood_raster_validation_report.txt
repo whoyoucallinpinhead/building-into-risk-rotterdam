@@ -1,0 +1,69 @@
+BUILDING INTO RISK IN ROTTERDAM
+SCRIPT 28 — FLOOD RASTER VALIDATION
+Audit date: 2026-12-29
+
+1. SOURCE
+Climate Impact Atlas / LIWO 2026
+Scenario: Overstromingsdiepte | kleine kans
+Local raster: rotterdam_flood_depth_kleine_kans.tif
+
+2. SPATIAL METADATA
+EPSG: 28992
+Rows: 3872
+Columns: 9307
+Resolution: 5 x 5
+Declared units: NA
+NoData flag: NaN
+
+3. RASTER VALUES
+Finite cells: 3994807
+Missing cells: 32041897
+Negative cells: 0
+Zero cells: 349589
+Positive cells: 3645218
+Minimum: 0
+Maximum: 34.6420402526855
+Mean: 0.966586554522844
+Median: 0.594299793243408
+
+4. RESIDENTIAL BUILDING EXTRACTION
+Buildings: 119117
+Saved positive: 12018
+Saved zero: 0
+Saved NoData: 107099
+Extraction pass: TRUE
+
+5. VERIFIED FINDINGS
+CRS verified: TRUE
+Resolution verified: TRUE
+Nonnegative values: TRUE
+Extraction verified: TRUE
+Meter units declared in metadata: FALSE
+
+6. UNRESOLVED INTERPRETATION
+NoData semantics are not established by this audit.
+NoData must not automatically be interpreted as
+zero flooding, no hazard, or flood-free conditions.
+
+The raster's numerical range alone cannot verify
+that its values represent meters of flood depth.
+Authoritative source documentation is required.
+
+7. CURRENT ANALYTICAL INTERPRETATION
+Positive modeled flood-depth observations are
+counted at residential building point locations.
+NoData remains a separate classification.
+
+The reported positive-depth percentage uses all
+residential buildings as its denominator.
+It is not an annual flood probability.
+
+The small-probability flood scenario is not a
+building-specific prediction of future flooding.
+
+8. PUBLICATION LIMITATIONS
+NoData meaning must be verified or disclosed.
+Building-level exposure is based on point sampling.
+Neighborhood correlations are descriptive.
+No causal relationship is established.
+No flood damages or vulnerability index are modeled.

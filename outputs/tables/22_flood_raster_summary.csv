@@ -1,0 +1,2 @@
+"source_file","scenario","period","raster_min","raster_max","raster_mean_valid","residential_buildings","buildings_with_values","buildings_with_nodata","units_verified","nodata_semantics_verified","exposure_calculated"
+"maximale_waterdiepte_nederland_kleine_kans_20260128.tif","Kleine kans","Huidig",0,34.6420402526855,0.966586554526437,119117,12018,107099,FALSE,FALSE,FALSE
